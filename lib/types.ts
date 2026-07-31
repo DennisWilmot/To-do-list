@@ -1,0 +1,118 @@
+export type GoalKind = "Business" | "Fitness" | "Health" | "New" | string;
+
+export interface Goal {
+  id: string;
+  kind: GoalKind;
+  name: string;
+  color: string;
+  metric: string;
+  unit: string;
+  baseline: number;
+  target: number;
+  weeks: number;
+  /** Local YYYY-MM-DD dates keep deadline math stable offline. */
+  createdAt?: string;
+  deadline?: string;
+  /** weekly check-in values, oldest first; last entry is "current" */
+  series: number[];
+  /** declared weight (0-100), derived from the pairwise duel */
+  weight: number;
+  milestones?: Milestone[];
+}
+
+export interface Milestone {
+  id: string;
+  title: string;
+  target?: number;
+  week: number;
+  kind?: string;
+  evidence?: string;
+  completion?: "goal_metric" | "manual";
+  done?: boolean;
+}
+
+export type MilestoneDraft = Omit<Milestone, "id">;
+
+export interface MilestoneProbe {
+  topic: string;
+  question: string;
+}
+
+export interface MilestoneInsight extends MilestoneProbe {
+  answer: string;
+}
+
+export interface Todo {
+  id: number;
+  text: string;
+  goalId?: string | null;
+  carriedDays?: number;
+  done?: boolean;
+  dropped?: boolean;
+  reason?: string;
+  timeSpent?: number;
+  createdAt?: string;
+  closedAt?: string;
+}
+
+export interface AppData {
+  nextId: number;
+  checkinDue: boolean;
+  /** Goal ids checked in during the current weekly gate. */
+  checkedGoalIds?: string[];
+  /** ISO-like Monday date for the most recently completed weekly gate. */
+  lastCheckinWeek?: string;
+  /** Local YYYY-MM-DD used to carry unfinished work forward once per day. */
+  lastOpenedDate?: string;
+  /** Week key associated with the current `week` time bucket. */
+  activeTimeWeek?: string;
+  goals: Goal[];
+  regret: Record<string, string>;
+  todos: Todo[];
+  /** minutes logged this week, keyed by goalId or "_un" */
+  week: Record<string, number>;
+  /** 8-week aligned/unaligned minute totals */
+  trend: { a: number; u: number }[];
+}
+
+export type Tab = "today" | "goals" | "insights";
+
+export interface GrillState {
+  step: number;
+  name: string;
+  tradeoff: string;
+  metric: string;
+  unit: string;
+  current: string;
+  target: string;
+  weeks: string;
+  color: string;
+  question?: string;
+  readback?: string;
+  analysis?: GoalAnalysis;
+  milestones?: MilestoneDraft[];
+}
+
+export interface GoalMetricCandidate {
+  metric: string;
+  current: string;
+  target: string;
+  unit: string;
+}
+
+export interface GoalAnalysis {
+  summary: string;
+  outcomes: GoalMetricCandidate[];
+  missing: string[];
+  compound: boolean;
+  question: string;
+  deadlineWeeks: string;
+}
+
+export interface DuelState {
+  pool: Goal[];
+  pairs: [string, string][];
+  idx: number;
+  wins: Record<string, number>;
+  pending: Goal | null;
+}

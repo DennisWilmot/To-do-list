@@ -1,0 +1,104 @@
+:root {
+  /* Organic — warm-dark treatment */
+  --bg: #1b1512;
+  --surface: #241d18;
+  --surface-2: #2a211b;
+  --surface-3: #2c231d;
+  --text: #f3e9db;
+  --muted: #a8967f;
+  --muted-2: #8a7d6f;
+  --faint: #7a6c5e;
+  --line: rgba(255, 255, 255, 0.08);
+  --line-row: rgba(255, 255, 255, 0.07);
+  --accent: #c67139;       /* terracotta */
+  --accent-bright: #e08a5a;
+  --accent-2: #7a8a5e;     /* sage */
+  --accent-2-bright: #9caf7a;
+  --gold: #cf9648;
+  --danger: #e05a3a;
+}
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background: #100c0a;
+  color: var(--text);
+  font-family: "Figtree", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  overscroll-behavior: none;
+}
+
+input,
+textarea,
+button {
+  font-family: inherit;
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: var(--faint);
+}
+
+h1,
+h2,
+h3 {
+  font-family: "Caprasimo", Georgia, serif;
+  font-weight: 400;
+}
+
+button {
+  cursor: pointer;
+}
+
+::-webkit-scrollbar {
+  width: 0;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+::selection {
+  background: rgba(198, 113, 57, 0.35);
+}
+
+@keyframes sheetUp {
+  from { transform: translateY(101%); }
+  to { transform: translateY(0); }
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes duelIn {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* center the phone-width app on desktop; full-bleed on mobile */
+.app-frame {
+  width: 100%;
+  max-width: 430px;
+  margin: 0 auto;
+  min-height: 100dvh;
+  position: relative;
+  overflow: hidden;
+  background-color: var(--bg);
+  display: flex;
+  flex-direction: column;
+}
+
+.app-glow {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(125% 70% at 50% 116%, #8a3f1e 0%, #3d2318 34%, #1b1512 66%);
+  pointer-events: none;
+}
