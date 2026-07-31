@@ -232,7 +232,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ text: fallbackText(body), scripted: true });
   }
 
-  const model = process.env.OPENROUTER_MODEL || "openai/gpt-4.1-mini";
+  const model = process.env.OPENROUTER_MODEL || "anthropic/claude-opus-4.8";
   const detail =
     body.mode === "analyze_goal"
       ? [

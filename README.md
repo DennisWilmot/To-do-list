@@ -87,7 +87,7 @@ product context and voice rules live in `data/anchor-context.json`.
 
 The grill calls OpenRouter through `app/api/grill/route.ts`, so the API key never
 ships to the browser. Put `OPENROUTER_API_KEY` in `.env.local`. The default model is
-`openai/gpt-4.1-mini`; override it with `OPENROUTER_MODEL`. If the key is missing or
+`anthropic/claude-opus-4.8`; override it with `OPENROUTER_MODEL`. If the key is missing or
 OpenRouter is unavailable, the same flow remains usable with a neutral local fallback.
 
 ## Theme
