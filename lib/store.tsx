@@ -1,11 +1,13 @@
 "use client";
 
-import React, { createContext, useContext, useEffect, useReducer } from "react";
-import type { AppData, DuelState, Goal, GoalAnalysis, GoalMetricCandidate, GrillState, MilestoneDraft, Tab } from "./types";
+import React, { createContext, useContext, useEffect, useReducer, useState } from "react";
+import type { AppData, DuelState, Goal, GoalAnalysis, GoalMetricCandidate, GrillState, MilestoneDraft, MilestoneProbe, Tab } from "./types";
 import { seed } from "./seed";
 
 // v2 starts clean: v1 shipped with demo personal data and should not hydrate into a real workspace.
 const STORAGE_KEY = "anchor-todo-v4";
+const GOAL_DRAFT_KEY = "anchor-goal-draft-v1";
+const GOAL_DRAFT_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
 interface UIState {
   tab: Tab;
@@ -19,6 +21,7 @@ interface UIState {
   checkinVal: string;
   duel: DuelState | null;
   grill: GrillState | null;
+  grillDraft: GrillState | null;
 }
 
 const initialUI: UIState = {
@@ -33,6 +36,7 @@ const initialUI: UIState = {
   checkinVal: "",
   duel: null,
   grill: null,
+  grillDraft: null,
 };
 
 export interface State {
@@ -42,6 +46,7 @@ export interface State {
 
 type Action =
   | { type: "hydrate"; data: AppData }
+  | { type: "hydrateGoalDraft"; grill: GrillState | null }
   | { type: "setTab"; tab: Tab }
   | { type: "setDraft"; v: string }
   | { type: "submitDraft" }
@@ -68,11 +73,14 @@ type Action =
   | { type: "applyGoalAnalysis"; analysis: GoalAnalysis }
   | { type: "pickGoalMetric"; metric: GoalMetricCandidate }
   | { type: "applyMilestones"; milestones: MilestoneDraft[] }
+  | { type: "setGrillProbeState"; probes: MilestoneProbe[]; answers: string[] }
   | { type: "toggleMilestone"; goalId: string; milestoneId: string }
   | { type: "rollDay"; today: string; week: string }
   | { type: "grillNext" }
   | { type: "acceptGoal" }
-  | { type: "cancelGrill" }
+  | { type: "saveGrillDraft" }
+  | { type: "rethinkGrill" }
+  | { type: "discardGrillDraft" }
   | { type: "reset" };
 
 function grillCanNext(g: GrillState | null): boolean {
@@ -105,6 +113,37 @@ function addWeeks(date: string, weeks: number): string {
   const d = new Date(`${date}T12:00:00`);
   d.setDate(d.getDate() + weeks * 7);
   return localDate(d);
+}
+
+function emptyGrill(): GrillState {
+  return {
+    step: 0,
+    name: "",
+    tradeoff: "",
+    metric: "",
+    unit: "",
+    current: "",
+    target: "",
+    weeks: "",
+    color: "#d99a3f",
+    question: "",
+    readback: "",
+    milestones: [],
+    probes: [],
+    probeAnswers: [],
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+function touchGrill(grill: GrillState): GrillState {
+  return { ...grill, updatedAt: new Date().toISOString() };
+}
+
+function compactGoalTitle(grill: GrillState): string {
+  const generated = grill.title?.trim() || grill.analysis?.title?.trim();
+  if (generated) return generated.slice(0, 90);
+  const firstThought = grill.name.trim().split(/[.!?\n]/)[0]?.trim() || "Untitled goal";
+  return firstThought.length > 90 ? `${firstThought.slice(0, 87)}…` : firstThought;
 }
 
 /** Tolerant migration for older JSON backups and localStorage snapshots. */
@@ -153,6 +192,8 @@ function reducer(state: State, action: Action): State {
   switch (action.type) {
     case "hydrate":
       return { ...state, data: normalizeData(action.data) };
+    case "hydrateGoalDraft":
+      return { ...state, ui: { ...ui, grillDraft: action.grill } };
     case "setTab":
       return { ...state, ui: { ...ui, tab: action.tab } };
     case "setDraft":
@@ -277,7 +318,7 @@ function reducer(state: State, action: Action): State {
           checkinDue: false,
           lastCheckinWeek: data.lastCheckinWeek || currentWeekKey(),
         },
-        ui: { ...ui, duel: null, grill: null, tab: "goals" },
+        ui: { ...ui, duel: null, grill: null, grillDraft: null, tab: "goals" },
       };
     }
     case "cancelDuel":
@@ -288,12 +329,13 @@ function reducer(state: State, action: Action): State {
         ...state,
         ui: {
           ...ui,
-          grill: { step: 0, name: "", tradeoff: "", metric: "", unit: "", current: "", target: "", weeks: "", color: "#d99a3f", question: "", readback: "", milestones: [] },
+          grill: touchGrill(ui.grillDraft || emptyGrill()),
+          grillDraft: null,
         },
       };
     case "setGrill":
       return ui.grill
-        ? { ...state, ui: { ...ui, grill: { ...ui.grill, [action.key]: action.v } } }
+        ? { ...state, ui: { ...ui, grill: touchGrill({ ...ui.grill, [action.key]: action.v }) } }
         : state;
     case "applyGoalAnalysis": {
       if (!ui.grill) return state;
@@ -305,6 +347,7 @@ function reducer(state: State, action: Action): State {
           grill: {
             ...ui.grill,
             analysis: action.analysis,
+            title: action.analysis.title,
             question: action.analysis.question,
             metric: first?.metric || "",
             current: first?.current || "",
@@ -333,7 +376,11 @@ function reducer(state: State, action: Action): State {
         : state;
     case "applyMilestones":
       return ui.grill
-        ? { ...state, ui: { ...ui, grill: { ...ui.grill, milestones: action.milestones } } }
+        ? { ...state, ui: { ...ui, grill: touchGrill({ ...ui.grill, milestones: action.milestones }) } }
+        : state;
+    case "setGrillProbeState":
+      return ui.grill
+        ? { ...state, ui: { ...ui, grill: touchGrill({ ...ui.grill, probes: action.probes, probeAnswers: action.answers }) } }
         : state;
     case "toggleMilestone":
       return {
@@ -352,7 +399,7 @@ function reducer(state: State, action: Action): State {
       };
     case "grillNext":
       return grillCanNext(ui.grill)
-        ? { ...state, ui: { ...ui, grill: { ...ui.grill!, step: ui.grill!.step + 1 } } }
+        ? { ...state, ui: { ...ui, grill: touchGrill({ ...ui.grill!, step: ui.grill!.step + 1 }) } }
         : state;
     case "acceptGoal": {
       const g = ui.grill;
@@ -361,7 +408,7 @@ function reducer(state: State, action: Action): State {
       const cur = parseFloat(g.current);
       const tgt = parseFloat(g.target);
       const pending: Goal = {
-        id, kind: "New", name: g.name, color: g.color, metric: g.metric, unit: g.unit,
+        id, kind: "New", name: compactGoalTitle(g), brief: g.name, context: g.analysis?.context || [], color: g.color, metric: g.metric, unit: g.unit,
         baseline: cur, target: tgt, weeks: parseInt(g.weeks) || 8, series: [cur], weight: 0,
         createdAt: localDate(), deadline: addWeeks(localDate(), parseInt(g.weeks) || 8),
         milestones: (g.milestones || []).map((milestone, index) => ({ ...milestone, id: `${id}-m${index + 1}` })),
@@ -375,11 +422,19 @@ function reducer(state: State, action: Action): State {
           nextId: data.nextId + 1,
           regret: { ...data.regret, [id]: `You never reached ${g.target} ${g.unit} on "${g.name}".` },
         },
-        ui: { ...ui, duel: { pool, pairs: buildPairs(pool), idx: 0, wins, pending } },
+        ui: { ...ui, grillDraft: null, duel: { pool, pairs: buildPairs(pool), idx: 0, wins, pending } },
       };
     }
-    case "cancelGrill":
-      return { ...state, ui: { ...ui, grill: null } };
+    case "saveGrillDraft":
+      return ui.grill
+        ? { ...state, ui: { ...ui, grillDraft: touchGrill(ui.grill), grill: null } }
+        : state;
+    case "rethinkGrill":
+      return ui.grill
+        ? { ...state, ui: { ...ui, grill: touchGrill({ ...ui.grill, step: 0 }) } }
+        : state;
+    case "discardGrillDraft":
+      return { ...state, ui: { ...ui, grill: null, grillDraft: null } };
     case "rollDay":
       if (data.lastOpenedDate === action.today && data.activeTimeWeek === action.week) return state;
       const weekChanged = Boolean(data.activeTimeWeek && data.activeTimeWeek !== action.week);
@@ -423,13 +478,25 @@ function currentWeekKey(date = new Date()): string {
 
 export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [state, dispatch] = useReducer(reducer, { data: seed, ui: initialUI });
+  const [hydrated, setHydrated] = useState(false);
 
   // hydrate from localStorage after mount (avoids SSR mismatch)
   useEffect(() => {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (raw) dispatch({ type: "hydrate", data: JSON.parse(raw) });
+      const rawDraft = localStorage.getItem(GOAL_DRAFT_KEY);
+      if (rawDraft) {
+        const saved = JSON.parse(rawDraft) as { savedAt?: string; grill?: GrillState };
+        const savedAt = new Date(saved.savedAt || saved.grill?.updatedAt || 0).getTime();
+        if (saved.grill && Number.isFinite(savedAt) && Date.now() - savedAt < GOAL_DRAFT_TTL_MS) {
+          dispatch({ type: "hydrateGoalDraft", grill: { ...saved.grill, updatedAt: new Date(savedAt).toISOString() } });
+        } else {
+          localStorage.removeItem(GOAL_DRAFT_KEY);
+        }
+      }
     } catch {}
+    setHydrated(true);
   }, []);
 
   useEffect(() => {
@@ -439,10 +506,25 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   // persist data slice
   useEffect(() => {
+    if (!hydrated) return;
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state.data));
     } catch {}
-  }, [state.data]);
+  }, [hydrated, state.data]);
+
+  // A goal-in-progress is kept outside the active goal list for seven days.
+  useEffect(() => {
+    if (!hydrated) return;
+    const grill = state.ui.grill || state.ui.grillDraft;
+    try {
+      if (grill && grill.name.trim()) {
+        const savedAt = new Date().toISOString();
+        localStorage.setItem(GOAL_DRAFT_KEY, JSON.stringify({ savedAt, grill: { ...grill, updatedAt: savedAt } }));
+      } else {
+        localStorage.removeItem(GOAL_DRAFT_KEY);
+      }
+    } catch {}
+  }, [hydrated, state.ui.grill, state.ui.grillDraft]);
 
   return <StoreContext.Provider value={{ state, dispatch }}>{children}</StoreContext.Provider>;
 }

@@ -13,7 +13,7 @@ export default function Sheet({
   children: React.ReactNode;
 }) {
   return (
-    <div style={{ position: "fixed", inset: 0, zIndex: 20, display: "flex", flexDirection: "column", justifyContent: "flex-end" }}>
+    <div className="viewport-overlay" style={{ zIndex: 20, display: "flex", flexDirection: "column", justifyContent: "flex-end" }}>
       <div onClick={onClose} style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,.6)", animation: "fadeIn .2s ease" }} />
       <div
         style={{

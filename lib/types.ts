@@ -4,6 +4,10 @@ export interface Goal {
   id: string;
   kind: GoalKind;
   name: string;
+  /** The full goal brief supplied during the grill; name remains the compact label. */
+  brief?: string;
+  /** Durable non-metric context retained from the original brief. */
+  context?: string[];
   color: string;
   metric: string;
   unit: string;
@@ -87,6 +91,12 @@ export interface GrillState {
   target: string;
   weeks: string;
   color: string;
+  /** Compact label generated from the full goal brief. */
+  title?: string;
+  /** Adaptive path-grill state, persisted with the goal draft. */
+  probes?: MilestoneProbe[];
+  probeAnswers?: string[];
+  updatedAt?: string;
   question?: string;
   readback?: string;
   analysis?: GoalAnalysis;
@@ -101,7 +111,9 @@ export interface GoalMetricCandidate {
 }
 
 export interface GoalAnalysis {
+  title: string;
   summary: string;
+  context: string[];
   outcomes: GoalMetricCandidate[];
   missing: string[];
   compound: boolean;

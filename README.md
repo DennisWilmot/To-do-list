@@ -40,9 +40,14 @@ Then on your phone: open the URL in Safari/Chrome → **Add to Home Screen**.
   every other; your picks are *tallied* into weights (not a mood slider). Runs on its
   own from Goals, and automatically when a new goal is proposed so it has to earn its
   weight.
-- **Grill me** — proposing a new goal runs a probing trade-off question, a
-  measurability extraction, a neutral read-back, an automatically generated
-  milestone track, then the duel.
+- **Grill me** — the first field accepts a full goal brief, not only a metric.
+  Anchor retains the brief's strategy, constraints, assumptions, history, and
+  quality bar while separately extracting measurable outcomes. It then runs a
+  probing trade-off question, a neutral read-back, an automatically generated
+  milestone track, and the duel.
+- **Goal drafts** — unfinished grills are saved privately outside the active
+  goal list for seven days after the last edit. Closing the grill preserves the
+  current step and path answers; “rethink” returns to the original brief.
 - **Milestones** — every new goal gets an adaptive second grill. Anchor asks only
   one question at a time about missing context that would materially change this
   particular path. It stops when another answer would not change the plan, while

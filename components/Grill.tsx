@@ -38,17 +38,23 @@ export default function Grill() {
   const { state, dispatch } = useStore();
   const [asking, setAsking] = useState(false);
   const requestLock = useRef(false);
-  const [probes, setProbes] = useState<MilestoneProbe[]>([]);
-  const [probeAnswers, setProbeAnswers] = useState<string[]>(["", "", ""]);
   const g = state.ui.grill;
   if (!g) return null;
   const activeGrill = g;
+  const probes = g.probes || [];
+  const probeAnswers = g.probeAnswers || [];
   const set = (key: keyof GrillState, v: string) => dispatch({ type: "setGrill", key, v });
   const nextOpacity = canNext(g) ? 1 : 0.4;
   const stepLabel = ["1 of 6", "2 of 6", "3 of 6", "read-back", "path grill", "milestones"][g.step];
   const goals = state.data.goals.map((goal) => goal.name);
 
   const milestoneInsights: MilestoneInsight[] = probes.map((probe, index) => ({ ...probe, answer: probeAnswers[index] || "" }));
+
+  function updateProbeAnswer(index: number, value: string) {
+    const answers = [...probeAnswers];
+    answers[index] = value;
+    dispatch({ type: "setGrillProbeState", probes, answers });
+  }
 
   async function callAnchor(mode: "analyze_goal" | "read_back" | "probe_milestones" | "plan_milestones", insights = milestoneInsights) {
     const response = await fetch("/api/grill", {
@@ -65,6 +71,8 @@ export default function Grill() {
           weeks: activeGrill.weeks,
           goals,
           insights,
+          title: activeGrill.analysis?.title,
+          retainedContext: activeGrill.analysis?.context,
         }),
       });
     return response.json();
@@ -102,14 +110,12 @@ export default function Grill() {
         dispatch({ type: "applyMilestones", milestones: plan.milestones || localMilestones(activeGrill, []) });
         dispatch({ type: "grillNext" });
       } else if (result.probe?.question?.question?.trim()) {
-        setProbes([result.probe.question]);
-        setProbeAnswers([""]);
+        dispatch({ type: "setGrillProbeState", probes: [result.probe.question], answers: [""] });
       } else {
         throw new Error("Milestone probe returned no usable question.");
       }
     } catch {
-      setProbes([LOCAL_PROBES[0]]);
-      setProbeAnswers([""]);
+      dispatch({ type: "setGrillProbeState", probes: [LOCAL_PROBES[0]], answers: [""] });
     } finally {
       dispatch({ type: "grillNext" });
       requestLock.current = false;
@@ -129,16 +135,14 @@ export default function Grill() {
         dispatch({ type: "applyMilestones", milestones: plan.milestones || localMilestones(activeGrill, insights) });
         dispatch({ type: "grillNext" });
       } else if (probeResult.probe?.question?.question?.trim()) {
-        setProbes((items) => [...items, probeResult.probe.question]);
-        setProbeAnswers((items) => [...items, ""]);
+        dispatch({ type: "setGrillProbeState", probes: [...probes, probeResult.probe.question], answers: [...probeAnswers, ""] });
       } else {
         throw new Error("Milestone probe returned no usable question.");
       }
     } catch {
       const fallback = LOCAL_PROBES[insights.length];
       if (!generateNow && fallback) {
-        setProbes((items) => [...items, fallback]);
-        setProbeAnswers((items) => [...items, ""]);
+        dispatch({ type: "setGrillProbeState", probes: [...probes, fallback], answers: [...probeAnswers, ""] });
       } else {
         dispatch({ type: "applyMilestones", milestones: localMilestones(activeGrill, insights) });
         dispatch({ type: "grillNext" });
@@ -150,23 +154,27 @@ export default function Grill() {
   }
 
   return (
-    <div style={{ position: "fixed", inset: 0, zIndex: 30, background: "var(--bg)", display: "flex", flexDirection: "column", animation: "fadeIn .2s ease" }}>
+    <div className="viewport-overlay" style={{ zIndex: 30, background: "var(--bg)", display: "flex", flexDirection: "column", animation: "fadeIn .2s ease" }}>
       <div style={{ position: "absolute", inset: 0, background: "radial-gradient(120% 60% at 50% 0%,#8a3f1e 0%,#3d2318 34%,#1b1512 62%)", pointerEvents: "none" }} />
       <div style={{ position: "relative", zIndex: 1, display: "flex", flexDirection: "column", height: "100%", maxWidth: 430, width: "100%", margin: "0 auto" }}>
         <div style={{ height: "max(28px, env(safe-area-inset-top))", flex: "none" }} />
         <div style={{ flex: "none", display: "flex", alignItems: "center", justifyContent: "space-between", padding: "4px 20px 12px" }}>
-          <button onClick={() => dispatch({ type: "cancelGrill" })} style={{ fontSize: 15, color: "var(--muted)", background: "none", border: "none" }}>Cancel</button>
+          <button onClick={() => dispatch({ type: "saveGrillDraft" })} style={{ fontSize: 15, color: "var(--muted)", background: "none", border: "none" }}>Save &amp; close</button>
           <span style={{ fontSize: 12, fontWeight: 700, letterSpacing: ".5px", textTransform: "uppercase", color: "#e08a5a" }}>Grill me — {stepLabel}</span>
-          <span style={{ width: 44 }} />
+          <span style={{ width: 78 }} />
         </div>
 
         <div style={{ flex: 1, overflowY: "auto", padding: "8px 22px 30px" }}>
           {g.step === 0 && (
             <>
-              <div style={bubble}>A new goal competes with the ones you already have. Before it earns a slot, let&apos;s pressure-test it. What&apos;s the goal?</div>
-              <input value={g.name} onChange={(e) => set("name", e.target.value)} placeholder="Name the goal" style={{ ...inp, fontSize: 17, marginBottom: 8 }} />
+              <div style={bubble}>Give Anchor the whole brief—not only the target. Include what you want, why this path makes sense, what already exists, constraints, assumptions, and any numbers you know.</div>
+              <label style={{ ...lbl, display: "block", marginBottom: 7 }}>GOAL + CONTEXT</label>
+              <textarea value={g.name} onChange={(e) => set("name", e.target.value)} placeholder="Describe the outcome and everything that should shape the path…" style={{ ...inp, minHeight: 168, resize: "vertical", fontSize: 16.5, lineHeight: 1.5, marginBottom: 8 }} />
+              {g.name.trim() && (
+                <div style={{ fontSize: 12.5, lineHeight: 1.45, color: "var(--accent-2-bright)", margin: "3px 2px 13px" }}>Saved locally as you type · kept for 7 days</div>
+              )}
               <button disabled={!canNext(g) || asking} onClick={() => askAnchor("analyze_goal")} style={{ ...primary, marginTop: 10, opacity: asking ? 0.6 : nextOpacity }}>
-                {asking ? "Reading the goal…" : "Analyze & continue"}
+                {asking ? "Reading the whole brief…" : "Understand & continue"}
               </button>
             </>
           )}
@@ -189,7 +197,22 @@ export default function Grill() {
               {g.analysis && (
                 <div style={{ marginBottom: 20 }}>
                   <div style={{ fontSize: 12, fontWeight: 700, letterSpacing: ".4px", textTransform: "uppercase", color: "var(--accent-2-bright)", marginBottom: 7 }}>Anchor found</div>
+                  <div style={{ fontSize: 18, fontWeight: 700, color: "var(--text)", lineHeight: 1.35, marginBottom: 7 }}>{g.analysis.title || "Goal brief"}</div>
                   <div style={{ fontSize: 15, color: "var(--text)", lineHeight: 1.5 }}>{g.analysis.summary}</div>
+
+                  {(g.analysis.context || []).length > 0 && (
+                    <div style={{ marginTop: 15, padding: "13px 14px", borderRadius: 14, background: "rgba(122,138,94,.1)", border: "1px solid rgba(122,138,94,.24)" }}>
+                      <div style={{ fontSize: 11.5, fontWeight: 700, letterSpacing: ".35px", textTransform: "uppercase", color: "var(--accent-2-bright)", marginBottom: 8 }}>Context retained for the path</div>
+                      <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
+                        {(g.analysis.context || []).map((item, index) => (
+                          <div key={`${item}-${index}`} style={{ display: "grid", gridTemplateColumns: "8px 1fr", gap: 8, fontSize: 13.5, lineHeight: 1.42, color: "#d8c9b6" }}>
+                            <span style={{ width: 5, height: 5, borderRadius: "50%", background: "var(--accent-2-bright)", marginTop: 7 }} />
+                            <span>{item}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
 
                   {g.analysis.outcomes.length > 1 && (
                     <div style={{ marginTop: 14 }}>
@@ -263,7 +286,7 @@ export default function Grill() {
               <button disabled={asking} onClick={startMilestoneGrill} style={{ ...primary, opacity: asking ? 0.6 : 1 }}>
                 {asking ? "Finding the hard questions…" : "Grill the path"}
               </button>
-              <button onClick={() => dispatch({ type: "cancelGrill" })} style={{ width: "100%", padding: 14, marginTop: 10, background: "none", border: "none", fontSize: 15, color: "var(--muted)" }}>Not yet — rethink</button>
+              <button onClick={() => dispatch({ type: "rethinkGrill" })} style={{ width: "100%", padding: 14, marginTop: 10, background: "none", border: "none", fontSize: 15, color: "var(--muted)" }}>Rethink the brief</button>
             </>
           )}
 
@@ -278,7 +301,7 @@ export default function Grill() {
               <div style={{ ...bubble, fontSize: 16.5 }}>{probe?.question}</div>
               <textarea
                 value={answer}
-                onChange={(event) => setProbeAnswers((values) => values.map((value, index) => index === currentProbeIndex ? event.target.value : value))}
+                onChange={(event) => updateProbeAnswer(currentProbeIndex, event.target.value)}
                 placeholder="Answer with the context Anchor cannot infer from the goal alone."
                 style={{ ...inp, height: 118, resize: "none", lineHeight: 1.45 }}
               />
@@ -291,7 +314,7 @@ export default function Grill() {
               </button>
               <div style={{ display: "flex", justifyContent: "space-between", marginTop: 10 }}>
                 <button disabled={answer.trim().length < 4 || asking} onClick={() => continueMilestoneGrill(true)} style={{ padding: "8px 2px", border: "none", background: "transparent", color: "var(--accent-2-bright)", opacity: answer.trim().length < 4 || asking ? 0.4 : 1 }}>Enough context — generate now</button>
-                <button onClick={() => dispatch({ type: "cancelGrill" })} style={{ padding: "8px 2px", border: "none", background: "transparent", color: "var(--muted)" }}>Cancel</button>
+                <button onClick={() => dispatch({ type: "saveGrillDraft" })} style={{ padding: "8px 2px", border: "none", background: "transparent", color: "var(--muted)" }}>Save &amp; close</button>
               </div>
             </>
             );
@@ -329,7 +352,7 @@ export default function Grill() {
                 </div>
               </div>
               <button disabled={!g.milestones?.length} onClick={() => dispatch({ type: "acceptGoal" })} style={{ ...primary, opacity: g.milestones?.length ? 1 : 0.45 }}>Duel it into my goals</button>
-              <button onClick={() => dispatch({ type: "cancelGrill" })} style={{ width: "100%", padding: 14, marginTop: 10, background: "none", border: "none", fontSize: 15, color: "var(--muted)" }}>Not yet — rethink</button>
+              <button onClick={() => dispatch({ type: "rethinkGrill" })} style={{ width: "100%", padding: 14, marginTop: 10, background: "none", border: "none", fontSize: 15, color: "var(--muted)" }}>Rethink the brief</button>
             </>
           )}
         </div>

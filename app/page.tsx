@@ -29,6 +29,24 @@ function App() {
     }
   }, []);
 
+  // Keep the app pinned to the visual viewport when a mobile keyboard opens.
+  // This avoids Safari moving the whole document to reveal a focused field.
+  useEffect(() => {
+    const root = document.documentElement;
+    const viewport = window.visualViewport;
+    const syncViewport = () => {
+      const height = Math.round(viewport?.height || window.innerHeight);
+      root.style.setProperty("--app-height", `${height}px`);
+    };
+    syncViewport();
+    viewport?.addEventListener("resize", syncViewport);
+    window.addEventListener("orientationchange", syncViewport);
+    return () => {
+      viewport?.removeEventListener("resize", syncViewport);
+      window.removeEventListener("orientationchange", syncViewport);
+    };
+  }, []);
+
   return (
     <div className="app-frame">
       <div className="app-glow" />

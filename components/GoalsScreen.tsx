@@ -7,7 +7,7 @@ import MilestoneTrack from "@/components/MilestoneTrack";
 
 export default function GoalsScreen() {
   const { state, dispatch } = useStore();
-  const { data } = state;
+  const { data, ui } = state;
   const open = data.todos.filter((t) => !t.done);
   const atGoalLimit = data.goals.length >= 5;
 
@@ -72,9 +72,12 @@ export default function GoalsScreen() {
       <button
         onClick={() => dispatch({ type: "openGrill" })}
         disabled={atGoalLimit}
-        style={{ width: "100%", marginTop: 4, padding: 15, border: "1.5px dashed rgba(198,113,57,.45)", background: "rgba(198,113,57,.07)", borderRadius: 16, fontSize: 15, fontWeight: 700, color: "#e08a5a" }}
+        style={{ width: "100%", marginTop: 4, padding: 15, border: "1.5px dashed rgba(198,113,57,.45)", background: "rgba(198,113,57,.07)", borderRadius: 16, color: "#e08a5a" }}
       >
-        {atGoalLimit ? "5-goal limit reached" : "+ Propose a new goal"}
+        <span style={{ display: "block", fontSize: 15, fontWeight: 700 }}>
+          {atGoalLimit ? "5-goal limit reached" : ui.grillDraft ? "Resume saved goal" : "+ Propose a new goal"}
+        </span>
+        {ui.grillDraft && !atGoalLimit && <span style={{ display: "block", marginTop: 3, fontSize: 11.5, color: "var(--muted)" }}>Private draft · kept for 7 days after your last edit</span>}
       </button>
     </div>
   );

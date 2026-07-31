@@ -4,7 +4,10 @@ import type { GoalAnalysis, GoalMetricCandidate, MilestoneDraft, MilestoneInsigh
 
 export const runtime = "nodejs";
 
-type GrillRequest =
+type GrillRequest = {
+  title?: string;
+  retainedContext?: string[];
+} & (
   | { mode: "analyze_goal"; name: string; goals: string[] }
   | { mode: "pressure_test"; name: string; goals: string[] }
   | { mode: "probe_milestones"; name: string; tradeoff: string; metric: string; current: string; target: string; unit: string; weeks: string; goals: string[]; insights?: MilestoneInsight[] }
@@ -19,16 +22,18 @@ type GrillRequest =
       unit: string;
       weeks: string;
       goals: string[];
-    };
+    }
+);
 
 function fallbackText(body: Extract<GrillRequest, { mode: "pressure_test" | "read_back" }>): string {
+  const label = body.title?.trim() || body.name.trim().split(/[.!?\n]/)[0]?.slice(0, 80) || "this goal";
   if (body.mode === "pressure_test") {
     const existing = body.goals.length
       ? ` while still carrying ${body.goals.length} other active goal${body.goals.length === 1 ? "" : "s"}`
       : "";
-    return `What will you deliberately stop or spend less time on to make room for “${body.name}”${existing}?`;
+    return `What will you deliberately stop or spend less time on to make room for “${label}”${existing}?`;
   }
-  return `You are proposing “${body.name}”: move ${body.metric} from ${body.current} to ${body.target} ${body.unit} within ${body.weeks} weeks. You said you will fund it by reducing “${body.tradeoff}”; the unresolved question is whether that trade-off frees enough time consistently.`;
+  return `You are proposing “${label}”: move ${body.metric} from ${body.current} to ${body.target} ${body.unit} within ${body.weeks} weeks while retaining the stated constraints and approach. You said you will fund it by reducing “${body.tradeoff}”; the unresolved question is whether that trade-off frees enough time consistently.`;
 }
 
 function roundMilestone(value: number): number {
@@ -132,14 +137,17 @@ function fallbackAnalysis(body: Extract<GrillRequest, { mode: "analyze_goal" }>)
       outcomes.push({ metric: unit, current: "", target, unit });
     }
   }
+  const title = body.name.trim().split(/[.!?\n]/)[0]?.slice(0, 80) || "Untitled goal";
   return {
+    title,
     summary: outcomes.length
-      ? `Anchor found ${outcomes.length} measurable outcome${outcomes.length === 1 ? "" : "s"}, but the commitment is incomplete.`
-      : "Anchor did not find a complete measurable outcome in this wording.",
+      ? `The full brief is retained; Anchor found ${outcomes.length} measurable outcome${outcomes.length === 1 ? "" : "s"} and separated what can be tracked from the context that should shape the path.`
+      : "The full brief is retained, but Anchor did not find a complete measurable outcome in the wording.",
+    context: body.name.split(/\n+|(?<=[.!?])\s+/).map((item) => item.trim()).filter(Boolean).slice(0, 6),
     outcomes: outcomes.slice(0, 3),
     missing: ["current baseline", "deadline"],
     compound: outcomes.length > 1,
-    question: `What will you deliberately stop or spend less time on to make room for “${body.name}”?`,
+    question: `What will you deliberately stop or spend less time on to make room for “${title}”?`,
     deadlineWeeks: "",
   };
 }
@@ -182,8 +190,13 @@ function parseAnalysis(value: string, body: Extract<GrillRequest, { mode: "analy
       ? parsed.missing.map(cleanString).filter(Boolean).slice(0, 6)
       : [];
     const question = cleanString(parsed.question);
+    const retainedContext = Array.isArray(parsed.context)
+      ? parsed.context.map(cleanString).filter(Boolean).slice(0, 8)
+      : [];
     return {
-      summary: cleanString(parsed.summary) || "Anchor extracted what is explicit and left absent fields blank.",
+      title: cleanString(parsed.title) || body.name.trim().split(/[.!?\n]/)[0]?.slice(0, 80) || "Untitled goal",
+      summary: cleanString(parsed.summary) || "Anchor retained the full brief, extracted what is explicit, and left absent measurement fields blank.",
+      context: retainedContext,
       outcomes,
       missing,
       compound: Boolean(parsed.compound) || outcomes.length > 1,
@@ -240,12 +253,15 @@ export async function POST(request: Request) {
           `Existing goals: ${body.goals.join("; ") || "none"}`,
           `Today's date: ${new Date().toISOString().slice(0, 10)}`,
           "JSON contract:",
-          '{"summary":"one neutral sentence","outcomes":[{"metric":"what changes","current":"explicit baseline or empty string","target":"numeric target or empty string","unit":"plain unit including cadence"}],"missing":["specific missing field"],"compound":false,"question":"one concrete opportunity-cost question","deadlineWeeks":"integer weeks if explicit or empty string"}',
-          "If the wording includes adoption and revenue targets, return both as separate outcomes. Do not convert 10,000 to 10 or drop cadence words such as weekly or monthly.",
+          '{"title":"compact 3-8 word label","summary":"neutral read-back of the whole brief, not only its metrics","context":["durable non-metric fact, constraint, mechanism, assumption, history, preference, or quality bar"],"outcomes":[{"metric":"what changes","current":"explicit baseline or empty string","target":"numeric target or empty string","unit":"plain unit including cadence"}],"missing":["specific missing measurement field"],"compound":false,"question":"one concrete opportunity-cost question","deadlineWeeks":"integer weeks if explicit or empty string"}',
+          "Treat the proposed goal as a full brief. Preserve every fact that could change the strategy or milestone path in context; do not discard it merely because it is not numeric. Do not repeat extracted metric fields in context.",
+          "If the wording includes multiple targets, return them as separate outcomes. Do not convert 10,000 to 10 or drop cadence words such as weekly or monthly.",
         ].join("\n")
       : body.mode === "plan_milestones"
       ? [
           `Goal: ${body.name}`,
+          `Compact label: ${body.title || "not generated"}`,
+          `Retained context: ${(body.retainedContext || []).join("; ") || "none beyond the full brief"}`,
           `Metric: ${body.metric}`,
           `Current: ${body.current} ${body.unit}`,
           `Target: ${body.target} ${body.unit}`,
@@ -253,11 +269,13 @@ export async function POST(request: Request) {
           `Clarification answers:\n${(body.insights || []).map((item) => `${item.topic}: ${item.question}\nAnswer: ${item.answer}`).join("\n\n") || "none"}`,
           "JSON contract:",
           '{"milestones":[{"title":"brief checkpoint title","kind":"short goal-specific category","target":25,"week":3,"evidence":"observable definition of done","completion":"manual|goal_metric"}]}',
-          "Use manual completion when a checkpoint is not determined by the chosen goal metric; omit target for those. Use goal_metric only when the checkpoint is reached through the chosen metric. Let the answers determine the sequence and spacing. The last milestone must use the exact target and deadline week.",
+          "Use the full brief and retained context as planning inputs, not decoration. Every contextual constraint, mechanism, quality bar, and known starting asset that changes the path must influence the checkpoints or their evidence. Use manual completion when a checkpoint is not determined by the chosen goal metric; omit target for those. Use goal_metric only when the checkpoint is reached through the chosen metric. Let the answers determine the sequence and spacing. The last milestone must use the exact target and deadline week.",
         ].join("\n")
       : body.mode === "probe_milestones"
       ? [
           `Goal: ${body.name}`,
+          `Compact label: ${body.title || "not generated"}`,
+          `Retained context: ${(body.retainedContext || []).join("; ") || "none beyond the full brief"}`,
           `Metric: ${body.metric}`,
           `Current: ${body.current} ${body.unit}`,
           `Target: ${body.target} ${body.unit}`,
@@ -270,7 +288,7 @@ export async function POST(request: Request) {
         ].join("\n")
       : body.mode === "pressure_test"
       ? `Proposed goal: ${body.name}\nExisting goals: ${body.goals.join("; ") || "none"}`
-      : `Proposed goal: ${body.name}\nMetric: ${body.metric}\nCurrent: ${body.current} ${body.unit}\nTarget: ${body.target} ${body.unit}\nDeadline: ${body.weeks} weeks\nStated trade-off: ${body.tradeoff}\nExisting goals: ${body.goals.join("; ") || "none"}`;
+      : `Full goal brief: ${body.name}\nCompact label: ${body.title || "not generated"}\nRetained context: ${(body.retainedContext || []).join("; ") || "none beyond the full brief"}\nMetric: ${body.metric}\nCurrent: ${body.current} ${body.unit}\nTarget: ${body.target} ${body.unit}\nDeadline: ${body.weeks} weeks\nStated trade-off: ${body.tradeoff}\nExisting goals: ${body.goals.join("; ") || "none"}`;
 
   try {
     const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {
@@ -284,7 +302,7 @@ export async function POST(request: Request) {
       body: JSON.stringify({
         model,
         temperature: body.mode === "analyze_goal" ? 0.1 : (body.mode === "plan_milestones" || body.mode === "probe_milestones") ? 0.2 : 0.35,
-        max_tokens: body.mode === "analyze_goal" ? 420 : body.mode === "plan_milestones" ? 650 : body.mode === "probe_milestones" ? 320 : 180,
+        max_tokens: body.mode === "analyze_goal" ? 700 : body.mode === "plan_milestones" ? 900 : body.mode === "probe_milestones" ? 420 : 260,
         ...((body.mode === "analyze_goal" || body.mode === "plan_milestones" || body.mode === "probe_milestones") ? { response_format: { type: "json_object" } } : {}),
         messages: [
           {
