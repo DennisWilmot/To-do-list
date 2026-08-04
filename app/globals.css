@@ -97,6 +97,7 @@ button {
   min-height: 0;
   position: fixed;
   inset: 0;
+  transform: translateY(var(--app-offset-top, 0px));
   overflow: hidden;
   background-color: var(--bg);
   display: flex;
@@ -116,13 +117,4 @@ button {
   inset: 0;
   background: radial-gradient(125% 70% at 50% 116%, #8a3f1e 0%, #3d2318 34%, #1b1512 66%);
   pointer-events: none;
-}
-
-.app-tab-bar,
-.today-composer {
-  transition: transform 180ms ease, bottom 180ms ease;
-}
-
-.keyboard-open .app-tab-bar {
-  transform: translateY(calc(0px - var(--keyboard-height, 0px)));
 }
