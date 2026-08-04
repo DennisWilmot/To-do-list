@@ -124,7 +124,7 @@ export default function TodayScreen() {
     </div>
 
       {/* composer */}
-      <div style={{ position: "absolute", zIndex: 4, left: 0, right: 0, bottom: "calc(72px + env(safe-area-inset-bottom))", padding: "12px 18px", pointerEvents: "none" }}>
+      <div className="today-composer" style={{ position: "absolute", zIndex: 4, left: 0, right: 0, bottom: "calc(72px + env(safe-area-inset-bottom) + var(--keyboard-height, 0px))", padding: "12px 18px", pointerEvents: "none" }}>
         <div style={{ maxWidth: 430, margin: "0 auto", pointerEvents: "auto" }}>
           <div style={{ display: "flex", alignItems: "center", gap: 10, background: "var(--surface-2)", border: "1px solid rgba(198,113,57,.32)", borderRadius: 999, padding: "12px 18px", boxShadow: "0 6px 26px rgba(0,0,0,.5)" }}>
             <span style={{ fontSize: 20, color: "var(--accent)", lineHeight: 1 }}>+</span>

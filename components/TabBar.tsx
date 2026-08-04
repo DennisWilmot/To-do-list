@@ -11,6 +11,7 @@ export default function TabBar() {
 
   return (
     <div
+      className="app-tab-bar"
       style={{
         flex: "none",
         height: "calc(72px + env(safe-area-inset-bottom))",

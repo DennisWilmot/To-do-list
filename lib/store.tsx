@@ -97,7 +97,7 @@ function grillCanNext(g: GrillState | null): boolean {
   if (g.step === 0) return g.name.trim().length > 1;
   if (g.step === 1) return g.tradeoff.trim().length > 3;
   if (g.step === 2)
-    return !!(g.metric.trim() && g.current !== "" && g.target !== "" && g.unit.trim() && g.weeks !== "");
+    return !!(g.metric.trim() && g.current !== "" && g.target !== "" && g.unit.trim() && (g.deadline || g.weeks));
   if (g.step === 4) return Boolean(g.milestones?.length);
   return true;
 }
@@ -124,6 +124,12 @@ function addWeeks(date: string, weeks: number): string {
   return localDate(d);
 }
 
+function weeksBetween(start: string, end: string): number {
+  const from = new Date(`${start}T12:00:00`).getTime();
+  const to = new Date(`${end}T12:00:00`).getTime();
+  return Math.max(1, Math.ceil((to - from) / 604800000));
+}
+
 function emptyGrill(): GrillState {
   return {
     step: 0,
@@ -133,6 +139,7 @@ function emptyGrill(): GrillState {
     unit: "",
     current: "",
     target: "",
+    deadline: "",
     weeks: "",
     color: "#d99a3f",
     question: "",
@@ -396,6 +403,7 @@ function reducer(state: State, action: Action): State {
             current: first?.current || "",
             target: first?.target || "",
             unit: first?.unit || "",
+            deadline: action.analysis.deadlineDate || "",
             weeks: action.analysis.deadlineWeeks || "",
           },
         },
@@ -450,10 +458,13 @@ function reducer(state: State, action: Action): State {
       const id = "g" + data.nextId;
       const cur = parseFloat(g.current);
       const tgt = parseFloat(g.target);
+      const createdAt = localDate();
+      const deadline = g.deadline || addWeeks(createdAt, parseInt(g.weeks) || 8);
+      const weeks = weeksBetween(createdAt, deadline);
       const pending: Goal = {
         id, kind: "New", name: compactGoalTitle(g), brief: g.name, context: g.analysis?.context || [], color: g.color, metric: g.metric, unit: g.unit,
-        baseline: cur, target: tgt, weeks: parseInt(g.weeks) || 8, series: [cur], weight: 0,
-        createdAt: localDate(), deadline: addWeeks(localDate(), parseInt(g.weeks) || 8),
+        baseline: cur, target: tgt, weeks, series: [cur], weight: 0,
+        createdAt, deadline,
         milestones: (g.milestones || []).map((milestone, index) => ({ ...milestone, id: `${id}-m${index + 1}` })),
       };
       const pool = [...data.goals, pending];

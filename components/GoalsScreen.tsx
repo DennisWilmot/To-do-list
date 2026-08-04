@@ -1,63 +1,80 @@
 "use client";
 
+import { useState } from "react";
 import { useStore } from "@/lib/store";
 import { chartGeometry, round } from "@/lib/projection";
 import { glow, statusOf } from "@/lib/theme";
 import MilestoneTrack from "@/components/MilestoneTrack";
 
+function deadlineLabel(value?: string): string {
+  if (!value) return "No deadline date";
+  return `Due ${new Intl.DateTimeFormat("en", { month: "short", day: "numeric", year: "numeric" }).format(new Date(`${value}T12:00:00`))}`;
+}
+
 export default function GoalsScreen() {
   const { state, dispatch } = useStore();
   const { data, ui } = state;
-  const open = data.todos.filter((t) => !t.done);
+  const [expandedGoalIds, setExpandedGoalIds] = useState<Set<string>>(() => new Set());
   const atGoalLimit = data.goals.length >= 5;
+  const rankedGoals = [...data.goals].sort((a, b) => b.weight - a.weight);
+  const toggleGoal = (id: string) => setExpandedGoalIds((current) => {
+    const next = new Set(current);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    return next;
+  });
 
   return (
     <div style={{ flex: 1, overflowY: "auto", padding: "6px 22px 110px" }}>
-      <h1 style={{ margin: "6px 0 4px", fontSize: 33, letterSpacing: "-.5px" }}>Goals</h1>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", margin: "6px 0 4px" }}>
+        <h1 style={{ margin: 0, fontSize: 33, letterSpacing: "-.5px" }}>Goals</h1>
+        <button
+          aria-label="Re-weigh goals"
+          title="Re-weigh goals"
+          onClick={() => dispatch({ type: "startDuel", pending: null })}
+          disabled={data.goals.length < 2}
+          style={{ width: 38, height: 38, display: "grid", placeItems: "center", padding: 0, border: "1px solid rgba(122,138,94,.35)", borderRadius: "50%", background: "rgba(122,138,94,.1)", color: "var(--accent-2-bright)", fontSize: 19, opacity: data.goals.length < 2 ? 0.4 : 1 }}
+        >
+          ⚖
+        </button>
+      </div>
       <p style={{ margin: "0 0 16px", fontSize: 13.5, lineHeight: 1.45, color: "var(--muted)" }}>
         Each goal is measurable, has a deadline, and carries a weight set by your duel.
       </p>
 
-      <button
-        onClick={() => dispatch({ type: "startDuel", pending: null })}
-        disabled={data.goals.length < 2}
-        style={{ width: "100%", textAlign: "left", marginBottom: 16, padding: "15px 17px", background: "var(--surface-2)", border: "1px solid rgba(122,138,94,.4)", borderRadius: 16, display: "flex", alignItems: "center", gap: 13, opacity: data.goals.length < 2 ? 0.45 : 1 }}
-      >
-        <span style={{ fontSize: 22 }}>⚖</span>
-        <span style={{ flex: 1 }}>
-          <span style={{ display: "block", fontSize: 15, fontWeight: 700, color: "var(--text)" }}>Re-weigh with a duel</span>
-          <span style={{ fontSize: 12.5, color: "var(--muted)" }}>Future-regret face-offs decide the split</span>
-        </span>
-        <span style={{ fontSize: 19, color: "var(--accent-2)" }}>›</span>
-      </button>
-
-      {data.goals.map((g) => {
+      {rankedGoals.map((g) => {
         const geo = chartGeometry(g);
         const st = statusOf(geo.proj.onTrack, geo.proj.behind);
         const progPct = Math.max(0, Math.min(100, Math.round(geo.proj.pLast * 100)));
+        const expanded = expandedGoalIds.has(g.id);
         return (
-          <div key={g.id} style={{ background: "var(--surface)", border: "1px solid var(--line)", borderRadius: 18, padding: "17px 17px 15px", marginBottom: 13, boxShadow: "0 4px 20px rgba(0,0,0,.35)" }}>
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 9 }}>
-                <span style={{ width: 11, height: 11, borderRadius: "50%", background: g.color, boxShadow: `0 0 10px ${glow(g.color)}` }} />
-                <span style={{ fontSize: 11, fontWeight: 700, letterSpacing: ".5px", textTransform: "uppercase", color: g.color }}>{g.kind}</span>
+          <div key={g.id} style={{ background: "var(--surface)", border: `1px solid ${expanded ? `${g.color}55` : "var(--line)"}`, borderRadius: 18, marginBottom: 11, boxShadow: "0 4px 20px rgba(0,0,0,.28)", overflow: "hidden" }}>
+            <button
+              aria-expanded={expanded}
+              onClick={() => toggleGoal(g.id)}
+              style={{ width: "100%", display: "flex", alignItems: "flex-start", gap: 14, padding: "17px", border: "none", background: "transparent", color: "var(--text)", textAlign: "left" }}
+            >
+              <span style={{ flex: 1, minWidth: 0, fontSize: 17, fontWeight: 700, lineHeight: 1.3 }}>{g.name}</span>
+              <span style={{ flex: "none", fontSize: 12, fontWeight: 700, color: "var(--text)", background: "rgba(255,255,255,.06)", padding: "4px 10px", borderRadius: 999 }}>{g.weight}% weight</span>
+            </button>
+            {expanded && (
+              <div style={{ padding: "0 17px 15px", animation: "fadeIn .16s ease" }}>
+                <div style={{ height: 1, background: "var(--line-row)", marginBottom: 14 }} />
+                <div style={{ display: "flex", alignItems: "baseline", gap: 8, marginBottom: 8 }}>
+                  <span style={{ fontSize: 24, fontWeight: 800, color: g.color }}>{round(geo.cur)} {g.unit}</span>
+                  <span style={{ fontSize: 13, color: "var(--muted)" }}>/ {round(g.target)} {g.unit} target</span>
+                  <span style={{ marginLeft: "auto", fontSize: 11, fontWeight: 700, padding: "3px 9px", borderRadius: 999, color: st.fg, background: st.bg }}>{st.label}</span>
+                </div>
+                <div style={{ height: 7, borderRadius: 7, background: "rgba(255,255,255,.08)", overflow: "hidden" }}>
+                  <div style={{ height: "100%", width: `${progPct}%`, background: g.color, boxShadow: `0 0 8px ${glow(g.color)}` }} />
+                </div>
+                <MilestoneTrack goal={g} />
+                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: 11 }}>
+                  <span style={{ fontSize: 12, color: "var(--muted)" }}>{deadlineLabel(g.deadline)}</span>
+                  <button onClick={() => dispatch({ type: "openCheckin", id: g.id })} style={{ fontSize: 13, fontWeight: 700, color: "var(--accent-2)", background: "rgba(122,138,94,.14)", border: "none", padding: "7px 14px", borderRadius: 999 }}>Check in</button>
+                </div>
               </div>
-              <span style={{ fontSize: 12, fontWeight: 700, color: "var(--text)", background: "rgba(255,255,255,.06)", padding: "3px 10px", borderRadius: 999 }}>{g.weight}% weight</span>
-            </div>
-            <div style={{ fontSize: 18, fontWeight: 700, margin: "9px 0 12px", lineHeight: 1.25, color: "var(--text)" }}>{g.name}</div>
-            <div style={{ display: "flex", alignItems: "baseline", gap: 8, marginBottom: 8 }}>
-              <span style={{ fontSize: 24, fontWeight: 800, color: g.color }}>{round(geo.cur)} {g.unit}</span>
-              <span style={{ fontSize: 13, color: "var(--muted)" }}>/ {round(g.target)} {g.unit} target</span>
-              <span style={{ marginLeft: "auto", fontSize: 11, fontWeight: 700, padding: "3px 9px", borderRadius: 999, color: st.fg, background: st.bg }}>{st.label}</span>
-            </div>
-            <div style={{ height: 7, borderRadius: 7, background: "rgba(255,255,255,.08)", overflow: "hidden" }}>
-              <div style={{ height: "100%", width: `${progPct}%`, background: g.color, boxShadow: `0 0 8px ${glow(g.color)}` }} />
-            </div>
-            <MilestoneTrack goal={g} />
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginTop: 11 }}>
-              <span style={{ fontSize: 12, color: "var(--muted)" }}>{geo.proj.remainingWeeks} week{geo.proj.remainingWeeks === 1 ? "" : "s"} left</span>
-              <button onClick={() => dispatch({ type: "openCheckin", id: g.id })} style={{ fontSize: 13, fontWeight: 700, color: "var(--accent-2)", background: "rgba(122,138,94,.14)", border: "none", padding: "7px 14px", borderRadius: 999 }}>Check in</button>
-            </div>
+            )}
           </div>
         );
       })}

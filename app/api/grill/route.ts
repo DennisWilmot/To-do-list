@@ -7,6 +7,10 @@ export const runtime = "nodejs";
 type GrillRequest = {
   title?: string;
   retainedContext?: string[];
+  deadline?: string;
+  currentDate?: string;
+  currentTime?: string;
+  timeZone?: string;
 } & (
   | { mode: "analyze_goal"; name: string; goals: string[] }
   | { mode: "pressure_test"; name: string; goals: string[] }
@@ -33,7 +37,43 @@ function fallbackText(body: Extract<GrillRequest, { mode: "pressure_test" | "rea
       : "";
     return `What will you deliberately stop or spend less time on to make room for “${label}”${existing}?`;
   }
-  return `You are proposing “${label}”: move ${body.metric} from ${body.current} to ${body.target} ${body.unit} within ${body.weeks} weeks while retaining the stated constraints and approach. You said you will fund it by reducing “${body.tradeoff}”; the unresolved question is whether that trade-off frees enough time consistently.`;
+  return `You are proposing “${label}”: move ${body.metric} from ${body.current} to ${body.target} ${body.unit} by ${body.deadline || `the next ${body.weeks} weeks`} while retaining the stated constraints and approach. You said you will fund it by reducing “${body.tradeoff}”; the unresolved question is whether that trade-off frees enough time consistently.`;
+}
+
+const MONTHS: Record<string, number> = {
+  january: 0, february: 1, march: 2, april: 3, may: 4, june: 5,
+  july: 6, august: 7, september: 8, october: 9, november: 10, december: 11,
+};
+
+function resolveDeadline(source: string, todayValue?: string): string {
+  const iso = source.match(/\b(20\d{2})-(\d{2})-(\d{2})\b/);
+  if (iso) return iso[0];
+  const today = new Date(`${todayValue || new Date().toISOString().slice(0, 10)}T12:00:00Z`);
+  const lower = source.toLowerCase();
+  for (const [name, month] of Object.entries(MONTHS)) {
+    const match = lower.match(new RegExp(`(?:end of|by|in|before|on)?\\s*${name}\\s*(20\\d{2})?`));
+    if (!match) continue;
+    let year = match[1] ? Number(match[1]) : today.getUTCFullYear();
+    if (!match[1] && month < today.getUTCMonth()) year += 1;
+    const explicitDay = lower.match(new RegExp(`${name}\\s+([0-3]?\\d)(?:st|nd|rd|th)?(?:,?\\s*${year})?\\b`));
+    const day = explicitDay ? Number(explicitDay[1]) : new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
+    return `${year}-${String(month + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+  }
+  return "";
+}
+
+function extractHourlyRate(source: string): GoalMetricCandidate | null {
+  const rateSuffix = String.raw`(?:\/\s*(?:hr|hour)|per\s+hour)`;
+  const current = source.match(new RegExp(String.raw`(?:current(?:ly)?(?:\s+rate)?|rate\s+(?:is|now)|from)\D{0,35}\$?\s*(\d+(?:\.\d+)?)\s*${rateSuffix}`, "i"));
+  const target = source.match(new RegExp(String.raw`(?:reach|raise(?:\s+it)?\s+to|get\s+to|target(?:\s+is)?|want(?:\s+to)?(?:\s+reach)?)\D{0,30}\$?\s*(\d+(?:\.\d+)?)\s*${rateSuffix}`, "i"));
+  if (!current && !target) return null;
+  const organization = source.match(/(?:at|with)\s+([A-Z][\w.-]+(?:\s+[A-Z][\w.-]+){0,2})/)?.[1];
+  return {
+    metric: organization ? `hourly rate at ${organization}` : "hourly rate",
+    current: current?.[1] || "",
+    target: target?.[1] || "",
+    unit: source.includes("$") ? "USD/hour" : "per hour",
+  };
 }
 
 function roundMilestone(value: number): number {
@@ -128,16 +168,23 @@ function parseMilestones(value: string, body: Extract<GrillRequest, { mode: "pla
 
 function fallbackAnalysis(body: Extract<GrillRequest, { mode: "analyze_goal" }>): GoalAnalysis {
   const numberPattern = /(?:\$\s*)?\d[\d,.]*(?:\s*[kKmM])?\s*(?:in\s+)?([a-zA-Z][a-zA-Z -]{1,30})?/g;
-  const outcomes: GoalMetricCandidate[] = [];
-  for (const match of body.name.matchAll(numberPattern)) {
-    const raw = match[0].trim();
-    const target = raw.match(/[\d,.]+(?:\s*[kKmM])?/)?.[0]?.replace(/,/g, "") || "";
-    const unit = (match[1] || (raw.startsWith("$") ? "monthly revenue" : "outcome")).trim();
-    if (target && !outcomes.some((outcome) => outcome.target === target && outcome.unit === unit)) {
-      outcomes.push({ metric: unit, current: "", target, unit });
+  const hourlyRate = extractHourlyRate(body.name);
+  const outcomes: GoalMetricCandidate[] = hourlyRate ? [hourlyRate] : [];
+  if (!hourlyRate) {
+    for (const match of body.name.matchAll(numberPattern)) {
+      const raw = match[0].trim();
+      const target = raw.match(/[\d,.]+(?:\s*[kKmM])?/)?.[0]?.replace(/,/g, "") || "";
+      const unit = (match[1] || (raw.startsWith("$") ? "monthly revenue" : "outcome")).trim();
+      if (target && !outcomes.some((outcome) => outcome.target === target && outcome.unit === unit)) {
+        outcomes.push({ metric: unit, current: "", target, unit });
+      }
     }
   }
-  const title = body.name.trim().split(/[.!?\n]/)[0]?.slice(0, 80) || "Untitled goal";
+  const organization = hourlyRate?.metric.match(/ at (.+)$/)?.[1];
+  const title = hourlyRate?.target
+    ? `Reach ${hourlyRate.unit === "USD/hour" ? "$" : ""}${hourlyRate.target}/hr${organization ? ` at ${organization}` : ""}`
+    : body.name.trim().split(/[.!?\n]/)[0]?.slice(0, 80) || "Untitled goal";
+  const deadlineDate = resolveDeadline(body.name, body.currentDate);
   return {
     title,
     summary: outcomes.length
@@ -145,9 +192,10 @@ function fallbackAnalysis(body: Extract<GrillRequest, { mode: "analyze_goal" }>)
       : "The full brief is retained, but Anchor did not find a complete measurable outcome in the wording.",
     context: body.name.split(/\n+|(?<=[.!?])\s+/).map((item) => item.trim()).filter(Boolean).slice(0, 6),
     outcomes: outcomes.slice(0, 3),
-    missing: ["current baseline", "deadline"],
+    missing: [...(outcomes.some((outcome) => outcome.current) ? [] : ["current baseline"]), ...(deadlineDate ? [] : ["deadline"])],
     compound: outcomes.length > 1,
     question: `What will you deliberately stop or spend less time on to make room for “${title}”?`,
+    deadlineDate,
     deadlineWeeks: "",
   };
 }
@@ -159,6 +207,7 @@ function cleanString(value: unknown): string {
 function normalizeUnit(metric: string, unit: string, source: string): string {
   const metricLower = metric.toLowerCase();
   const unitLower = unit.toLowerCase();
+  if (source.includes("$") && (unitLower.includes("hour") || metricLower.includes("hour") || /\$\s*\d+(?:\.\d+)?\s*\/\s*(?:hr|hour)/i.test(source))) return "USD/hour";
   if ((unitLower === "weekly" || unitLower === "week") && metricLower.includes("learner")) return "learners/week";
   if ((unitLower === "monthly" || unitLower === "month") && metricLower.includes("revenue")) {
     return source.includes("$") ? "USD/month" : "revenue/month";
@@ -170,7 +219,7 @@ function parseAnalysis(value: string, body: Extract<GrillRequest, { mode: "analy
   try {
     const cleaned = value.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "").trim();
     const parsed = JSON.parse(cleaned) as Record<string, unknown>;
-    const outcomes = Array.isArray(parsed.outcomes)
+    let outcomes = Array.isArray(parsed.outcomes)
       ? parsed.outcomes
           .slice(0, 3)
           .map((item) => {
@@ -186,13 +235,27 @@ function parseAnalysis(value: string, body: Extract<GrillRequest, { mode: "analy
           })
           .filter((outcome) => outcome.metric || outcome.target || outcome.unit)
       : [];
-    const missing = Array.isArray(parsed.missing)
+    const hourlyRate = extractHourlyRate(body.name);
+    if (hourlyRate?.current && hourlyRate.target) outcomes = [hourlyRate];
+    let missing = Array.isArray(parsed.missing)
       ? parsed.missing.map(cleanString).filter(Boolean).slice(0, 6)
       : [];
     const question = cleanString(parsed.question);
     const retainedContext = Array.isArray(parsed.context)
       ? parsed.context.map(cleanString).filter(Boolean).slice(0, 8)
       : [];
+    const deadlineDate = cleanString(parsed.deadlineDate) || resolveDeadline(body.name, body.currentDate);
+    const hasCurrent = outcomes.some((outcome) => outcome.current !== "");
+    const hasTarget = outcomes.some((outcome) => outcome.target !== "");
+    const hasUnit = outcomes.some((outcome) => outcome.unit !== "");
+    missing = missing.filter((item) => {
+      const field = item.toLowerCase();
+      if (hasCurrent && /(current|baseline|today)/.test(field)) return false;
+      if (hasTarget && /target/.test(field)) return false;
+      if (hasUnit && /(unit|currency|cadence)/.test(field)) return false;
+      if (deadlineDate && /(deadline|date|month|year)/.test(field)) return false;
+      return true;
+    });
     return {
       title: cleanString(parsed.title) || body.name.trim().split(/[.!?\n]/)[0]?.slice(0, 80) || "Untitled goal",
       summary: cleanString(parsed.summary) || "Anchor retained the full brief, extracted what is explicit, and left absent measurement fields blank.",
@@ -201,6 +264,7 @@ function parseAnalysis(value: string, body: Extract<GrillRequest, { mode: "analy
       missing,
       compound: Boolean(parsed.compound) || outcomes.length > 1,
       question: question.endsWith("?") ? question : `${question || `What will you give up to make room for “${body.name}”`}?`,
+      deadlineDate,
       deadlineWeeks: cleanString(parsed.deadlineWeeks),
     };
   } catch {
@@ -251,11 +315,14 @@ export async function POST(request: Request) {
       ? [
           `Proposed goal: ${body.name}`,
           `Existing goals: ${body.goals.join("; ") || "none"}`,
-          `Today's date: ${new Date().toISOString().slice(0, 10)}`,
+          `Current local date: ${body.currentDate || new Date().toISOString().slice(0, 10)}`,
+          `Current local time: ${body.currentTime || "not supplied"}`,
+          `User time zone: ${body.timeZone || "not supplied"}`,
           "JSON contract:",
-          '{"title":"compact 3-8 word label","summary":"neutral read-back of the whole brief, not only its metrics","context":["durable non-metric fact, constraint, mechanism, assumption, history, preference, or quality bar"],"outcomes":[{"metric":"what changes","current":"explicit baseline or empty string","target":"numeric target or empty string","unit":"plain unit including cadence"}],"missing":["specific missing measurement field"],"compound":false,"question":"one concrete opportunity-cost question","deadlineWeeks":"integer weeks if explicit or empty string"}',
+          '{"title":"compact 3-8 word label","summary":"neutral read-back of the whole brief, not only its metrics","context":["durable non-metric fact, constraint, mechanism, assumption, history, preference, or quality bar"],"outcomes":[{"metric":"what changes","current":"explicit baseline or empty string","target":"numeric target or empty string","unit":"plain unit including cadence"}],"missing":["specific missing measurement field"],"compound":false,"question":"one concrete opportunity-cost question","deadlineDate":"YYYY-MM-DD resolved from the wording, or empty string","deadlineWeeks":"legacy integer only when wording is explicitly relative weeks"}',
           "Treat the proposed goal as a full brief. Preserve every fact that could change the strategy or milestone path in context; do not discard it merely because it is not numeric. Do not repeat extracted metric fields in context.",
           "If the wording includes multiple targets, return them as separate outcomes. Do not convert 10,000 to 10 or drop cadence words such as weekly or monthly.",
+          "Extract every fact already stated anywhere in the brief, including conversational wording. Never list a field as missing when you populated it. Resolve relative dates using the supplied local date. A month-only deadline means the final calendar day of that month; 'end of September' means September 30. Return the resolved deadline as an actual YYYY-MM-DD date.",
         ].join("\n")
       : body.mode === "plan_milestones"
       ? [
@@ -265,7 +332,7 @@ export async function POST(request: Request) {
           `Metric: ${body.metric}`,
           `Current: ${body.current} ${body.unit}`,
           `Target: ${body.target} ${body.unit}`,
-          `Deadline: ${body.weeks} weeks`,
+          `Deadline date: ${body.deadline || "not supplied"} (${body.weeks} weeks from now)`,
           `Clarification answers:\n${(body.insights || []).map((item) => `${item.topic}: ${item.question}\nAnswer: ${item.answer}`).join("\n\n") || "none"}`,
           "JSON contract:",
           '{"milestones":[{"title":"brief checkpoint title","kind":"short goal-specific category","target":25,"week":3,"evidence":"observable definition of done","completion":"manual|goal_metric"}]}',
@@ -279,7 +346,7 @@ export async function POST(request: Request) {
           `Metric: ${body.metric}`,
           `Current: ${body.current} ${body.unit}`,
           `Target: ${body.target} ${body.unit}`,
-          `Deadline: ${body.weeks} weeks`,
+          `Deadline date: ${body.deadline || "not supplied"} (${body.weeks} weeks from now)`,
           `Declared trade-off: ${body.tradeoff}`,
           `Questions already answered:\n${(body.insights || []).map((item) => `${item.topic}: ${item.question}\nAnswer: ${item.answer}`).join("\n\n") || "none"}`,
           "JSON contract:",
@@ -288,7 +355,7 @@ export async function POST(request: Request) {
         ].join("\n")
       : body.mode === "pressure_test"
       ? `Proposed goal: ${body.name}\nExisting goals: ${body.goals.join("; ") || "none"}`
-      : `Full goal brief: ${body.name}\nCompact label: ${body.title || "not generated"}\nRetained context: ${(body.retainedContext || []).join("; ") || "none beyond the full brief"}\nMetric: ${body.metric}\nCurrent: ${body.current} ${body.unit}\nTarget: ${body.target} ${body.unit}\nDeadline: ${body.weeks} weeks\nStated trade-off: ${body.tradeoff}\nExisting goals: ${body.goals.join("; ") || "none"}`;
+      : `Full goal brief: ${body.name}\nCompact label: ${body.title || "not generated"}\nRetained context: ${(body.retainedContext || []).join("; ") || "none beyond the full brief"}\nMetric: ${body.metric}\nCurrent: ${body.current} ${body.unit}\nTarget: ${body.target} ${body.unit}\nDeadline date: ${body.deadline || "not supplied"}\nStated trade-off: ${body.tradeoff}\nCurrent local date/time: ${body.currentDate || "unknown"} ${body.currentTime || ""} (${body.timeZone || "unknown time zone"})\nExisting goals: ${body.goals.join("; ") || "none"}`;
 
   try {
     const response = await fetch("https://openrouter.ai/api/v1/chat/completions", {

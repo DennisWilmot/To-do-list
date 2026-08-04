@@ -11,8 +11,24 @@ function canNext(g: GrillState): boolean {
   if (g.step === 0) return g.name.trim().length > 1;
   if (g.step === 1) return g.tradeoff.trim().length > 3;
   if (g.step === 2)
-    return !!(g.metric.trim() && g.current !== "" && g.target !== "" && g.unit.trim() && g.weeks !== "");
+    return !!(g.metric.trim() && g.current !== "" && g.target !== "" && g.unit.trim() && (g.deadline || g.weeks));
   return true;
+}
+
+function localDate(date = new Date()): string {
+  return date.toLocaleDateString("en-CA");
+}
+
+function deadlineWeeks(g: GrillState): number {
+  if (!g.deadline) return Math.max(1, Number.parseInt(g.weeks) || 1);
+  const start = new Date(`${localDate()}T12:00:00`).getTime();
+  const end = new Date(`${g.deadline}T12:00:00`).getTime();
+  return Math.max(1, Math.ceil((end - start) / 604800000));
+}
+
+function displayDate(value: string): string {
+  if (!value) return "the selected deadline";
+  return new Intl.DateTimeFormat("en", { month: "long", day: "numeric", year: "numeric" }).format(new Date(`${value}T12:00:00`));
 }
 
 const LOCAL_PROBES: MilestoneProbe[] = [
@@ -23,7 +39,7 @@ const LOCAL_PROBES: MilestoneProbe[] = [
 
 function localMilestones(g: GrillState, insights: MilestoneInsight[]): MilestoneDraft[] {
   const target = Number(g.target);
-  const weeks = Math.max(1, Number.parseInt(g.weeks) || 1);
+  const weeks = deadlineWeeks(g);
   const contextual = insights.filter((item) => item.answer.trim()).slice(0, 3).map((item, index) => ({
     title: `Establish ${item.topic}`,
     week: Math.max(1, Math.round(weeks * ((index + 1) / 5))),
@@ -68,7 +84,11 @@ export default function Grill() {
           current: activeGrill.current,
           target: activeGrill.target,
           unit: activeGrill.unit,
-          weeks: activeGrill.weeks,
+          weeks: String(deadlineWeeks(activeGrill)),
+          deadline: activeGrill.deadline,
+          currentDate: localDate(),
+          currentTime: new Intl.DateTimeFormat("en", { hour: "numeric", minute: "2-digit", timeZoneName: "short" }).format(new Date()),
+          timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
           goals,
           insights,
           title: activeGrill.analysis?.title,
@@ -263,8 +283,8 @@ export default function Grill() {
                 </div>
               </div>
               <div style={{ marginBottom: 22 }}>
-                <label style={lbl}>DEADLINE (WEEKS FROM NOW)</label>
-                <input value={g.weeks} onChange={(e) => set("weeks", e.target.value)} inputMode="numeric" placeholder="8" style={{ ...inp, marginTop: 7 }} />
+                <label style={lbl}>DEADLINE</label>
+                <input type="date" min={localDate()} value={g.deadline || ""} onChange={(e) => set("deadline", e.target.value)} style={{ ...inp, marginTop: 7, colorScheme: "dark" }} />
               </div>
               <button disabled={!canNext(g) || asking} onClick={() => askAnchor("read_back")} style={{ ...primary, opacity: asking ? 0.6 : nextOpacity }}>
                 {asking ? "Reading it back…" : "Review the commitment"}
@@ -277,7 +297,7 @@ export default function Grill() {
               <div style={{ ...bubble, padding: "20px 19px" }}>
                 <div style={{ fontSize: 12, fontWeight: 700, letterSpacing: ".5px", textTransform: "uppercase", color: "#e08a5a", marginBottom: 10 }}>Neutral read-back</div>
                 <div style={{ fontSize: 16, lineHeight: 1.55 }}>
-                  {g.readback || <>You want <b>{g.name}</b> — from <b>{g.current}</b> to <b>{g.target} {g.unit}</b> in <b>{g.weeks} weeks</b>. To fund it you&apos;ll ease off: <b>{g.tradeoff}</b>.</>}
+                  {g.readback || <>You want <b>{g.name}</b> — from <b>{g.current}</b> to <b>{g.target} {g.unit}</b> by <b>{displayDate(g.deadline)}</b>. To fund it you&apos;ll ease off: <b>{g.tradeoff}</b>.</>}
                 </div>
                 <div style={{ fontSize: 15, lineHeight: 1.55, marginTop: 12, color: "#c9b9a6" }}>
                   Before generating checkpoints, Anchor will ask only for context that could materially change the path. Different goals need different milestone shapes.

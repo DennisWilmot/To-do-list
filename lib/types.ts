@@ -98,6 +98,8 @@ export interface GrillState {
   unit: string;
   current: string;
   target: string;
+  /** Local YYYY-MM-DD deadline; weeks is retained for older saved drafts. */
+  deadline: string;
   weeks: string;
   color: string;
   /** Compact label generated from the full goal brief. */
@@ -127,6 +129,8 @@ export interface GoalAnalysis {
   missing: string[];
   compound: boolean;
   question: string;
+  deadlineDate?: string;
+  /** Backward compatibility for analysis responses saved before date deadlines. */
   deadlineWeeks: string;
 }
 

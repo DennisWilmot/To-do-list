@@ -35,16 +35,35 @@ function App() {
   useEffect(() => {
     const root = document.documentElement;
     const viewport = window.visualViewport;
+    let stableHeight = Math.round(window.innerHeight);
     const syncViewport = () => {
-      const height = Math.round(viewport?.height || window.innerHeight);
-      root.style.setProperty("--app-height", `${height}px`);
+      const focused = document.activeElement instanceof HTMLInputElement
+        || document.activeElement instanceof HTMLTextAreaElement
+        || document.activeElement instanceof HTMLSelectElement;
+      const candidate = Math.round(window.innerHeight);
+      // iOS reports a much shorter viewport while its keyboard is animating.
+      // Keeping the pre-keyboard layout height prevents the app surface from
+      // ending above the keyboard and exposing a large black strip.
+      if (!focused || candidate > stableHeight) stableHeight = candidate;
+      root.style.setProperty("--app-height", `${stableHeight}px`);
+      const visibleHeight = Math.round(viewport?.height || stableHeight);
+      const keyboardHeight = focused ? Math.max(0, stableHeight - visibleHeight) : 0;
+      root.style.setProperty("--keyboard-height", `${keyboardHeight}px`);
+      document.body.classList.toggle("keyboard-open", keyboardHeight > 80);
+    };
+    const resetForOrientation = () => {
+      stableHeight = Math.round(window.innerHeight);
+      syncViewport();
     };
     syncViewport();
     viewport?.addEventListener("resize", syncViewport);
-    window.addEventListener("orientationchange", syncViewport);
+    viewport?.addEventListener("scroll", syncViewport);
+    window.addEventListener("orientationchange", resetForOrientation);
     return () => {
       viewport?.removeEventListener("resize", syncViewport);
-      window.removeEventListener("orientationchange", syncViewport);
+      viewport?.removeEventListener("scroll", syncViewport);
+      window.removeEventListener("orientationchange", resetForOrientation);
+      document.body.classList.remove("keyboard-open");
     };
   }, []);
 
