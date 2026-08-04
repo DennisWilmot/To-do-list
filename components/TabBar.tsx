@@ -31,6 +31,12 @@ export default function TabBar() {
         <span style={{ width: 17, height: 17, border: "2px solid currentColor", transform: "rotate(45deg)" }} />
         <span style={label}>Goals</span>
       </button>
+      <button onClick={() => tab === "notes" ? go("notes") : dispatch({ type: "openNotes" })} style={tabBtn(col("notes"))}>
+        <span style={{ width: 17, height: 19, border: "2px solid currentColor", borderRadius: 3, position: "relative" }}>
+          <span style={{ position: "absolute", left: 3, right: 3, top: 4, height: 2, background: "currentColor", boxShadow: "0 4px 0 currentColor, 0 8px 0 currentColor" }} />
+        </span>
+        <span style={label}>Notes</span>
+      </button>
       <button onClick={() => go("insights")} style={tabBtn(col("insights"))}>
         <span style={{ display: "flex", gap: 2.5, alignItems: "flex-end", height: 18 }}>
           <span style={{ width: 3.5, height: 9, background: "currentColor", borderRadius: 2 }} />

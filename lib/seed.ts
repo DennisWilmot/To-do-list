@@ -6,6 +6,7 @@ export const seed: AppData = {
   goals: [],
   regret: {},
   todos: [],
+  notes: [],
   week: {},
   trend: [],
 };

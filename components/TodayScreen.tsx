@@ -3,15 +3,15 @@
 import { useStore } from "@/lib/store";
 import { fmt } from "@/lib/projection";
 import { unColor } from "@/lib/theme";
-import type { Todo } from "@/lib/types";
+import { CARE_BUCKET_ID, type Todo } from "@/lib/types";
 
 export default function TodayScreen() {
   const { state, dispatch } = useStore();
   const { data, ui } = state;
 
   const goal = (id?: string | null) => data.goals.find((g) => g.id === id);
-  const colorOf = (t: Todo) => (t.goalId ? goal(t.goalId)?.color || unColor() : unColor());
-  const tagOf = (t: Todo) => (t.goalId ? goal(t.goalId)?.kind || "Goal removed" : "Unaligned");
+  const colorOf = (t: Todo) => t.goalId === CARE_BUCKET_ID ? "#b98497" : (t.goalId ? goal(t.goalId)?.color || unColor() : unColor());
+  const tagOf = (t: Todo) => t.goalId === CARE_BUCKET_ID ? "Care" : (t.goalId ? goal(t.goalId)?.kind || "Goal removed" : "Unaligned");
 
   const open = data.todos.filter((t) => !t.done);
   const carried = open.filter((t) => t.carriedDays);

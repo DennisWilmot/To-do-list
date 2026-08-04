@@ -1,4 +1,5 @@
 export type GoalKind = "Business" | "Fitness" | "Health" | "New" | string;
+export const CARE_BUCKET_ID = "_care";
 
 export interface Goal {
   id: string;
@@ -59,6 +60,13 @@ export interface Todo {
   closedAt?: string;
 }
 
+export interface Note {
+  id: string;
+  body: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface AppData {
   nextId: number;
   checkinDue: boolean;
@@ -73,13 +81,14 @@ export interface AppData {
   goals: Goal[];
   regret: Record<string, string>;
   todos: Todo[];
+  notes: Note[];
   /** minutes logged this week, keyed by goalId or "_un" */
   week: Record<string, number>;
   /** 8-week aligned/unaligned minute totals */
   trend: { a: number; u: number }[];
 }
 
-export type Tab = "today" | "goals" | "insights";
+export type Tab = "today" | "goals" | "notes" | "insights";
 
 export interface GrillState {
   step: number;

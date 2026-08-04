@@ -2,6 +2,7 @@
 
 import { useStore } from "@/lib/store";
 import { glow, unColor } from "@/lib/theme";
+import { CARE_BUCKET_ID } from "@/lib/types";
 import Sheet, { sheetKicker, sheetTitle } from "./Sheet";
 
 export default function MapSheet() {
@@ -28,6 +29,18 @@ export default function MapSheet() {
         </button>
       ))}
       <button
+        onClick={() => dispatch({ type: "pickGoal", goalId: CARE_BUCKET_ID })}
+        style={{ width: "100%", display: "flex", alignItems: "center", gap: 12, padding: "14px 15px", marginBottom: 9, background: "rgba(185,132,151,.1)", border: "1px solid rgba(185,132,151,.35)", borderRadius: 14, textAlign: "left" }}
+      >
+        <span style={{ width: 12, height: 12, borderRadius: "50%", background: "#b98497", flex: "none", boxShadow: "0 0 9px rgba(185,132,151,.45)" }} />
+        <span style={{ flex: 1 }}>
+          <span style={{ fontSize: 15.5, fontWeight: 600, color: "#d9a9ba" }}>Care</span>
+          <br />
+          <span style={{ fontSize: 11.5, color: "var(--muted)" }}>Personal admin and life maintenance</span>
+        </span>
+        <span style={{ fontSize: 19, color: "var(--faint)" }}>›</span>
+      </button>
+      <button
         onClick={() => dispatch({ type: "pickGoal", goalId: null })}
         style={{ width: "100%", display: "flex", alignItems: "center", gap: 12, padding: "14px 15px", marginTop: 4, background: un + "18", border: `1px solid ${un}55`, borderRadius: 14, textAlign: "left" }}
       >
@@ -35,7 +48,7 @@ export default function MapSheet() {
         <span style={{ flex: 1 }}>
           <span style={{ fontSize: 15.5, fontWeight: 500, color: un }}>Not tied to a goal</span>
           <br />
-          <span style={{ fontSize: 11.5, color: "#9a8a7a" }}>Errand / admin — I&apos;ll still track time</span>
+          <span style={{ fontSize: 11.5, color: "#9a8a7a" }}>Anything that doesn&apos;t fit elsewhere</span>
         </span>
       </button>
     </Sheet>

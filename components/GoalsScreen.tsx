@@ -72,13 +72,22 @@ export default function GoalsScreen() {
       <button
         onClick={() => dispatch({ type: "openGrill" })}
         disabled={atGoalLimit}
-        style={{ width: "100%", marginTop: 4, padding: 15, border: "1.5px dashed rgba(198,113,57,.45)", background: "rgba(198,113,57,.07)", borderRadius: 16, color: "#e08a5a" }}
+        style={{ width: "100%", marginTop: 4, padding: 15, border: "1.5px dashed rgba(198,113,57,.45)", background: "rgba(198,113,57,.07)", borderRadius: 16, color: "#e08a5a", opacity: atGoalLimit ? 0.55 : 1 }}
       >
         <span style={{ display: "block", fontSize: 15, fontWeight: 700 }}>
-          {atGoalLimit ? "5-goal limit reached" : ui.grillDraft ? "Resume saved goal" : "+ Propose a new goal"}
+          {atGoalLimit ? "5-goal limit reached" : "+ Propose a new goal"}
         </span>
-        {ui.grillDraft && !atGoalLimit && <span style={{ display: "block", marginTop: 3, fontSize: 11.5, color: "var(--muted)" }}>Private draft · kept for 7 days after your last edit</span>}
+        {atGoalLimit && <span style={{ display: "block", marginTop: 3, fontSize: 11.5, color: "var(--muted)" }}>Care tasks don&apos;t count toward this limit</span>}
       </button>
+      {ui.grillDraft && !atGoalLimit && (
+        <button
+          onClick={() => dispatch({ type: "resumeGrillDraft" })}
+          style={{ width: "100%", marginTop: 10, padding: 14, border: "1px solid rgba(122,138,94,.4)", background: "rgba(122,138,94,.09)", borderRadius: 16, color: "var(--accent-2-bright)" }}
+        >
+          <span style={{ display: "block", fontSize: 14.5, fontWeight: 700 }}>Resume saved goal</span>
+          <span style={{ display: "block", marginTop: 3, fontSize: 11.5, color: "var(--muted)" }}>Private draft · kept for 7 days</span>
+        </button>
+      )}
     </div>
   );
 }

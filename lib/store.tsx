@@ -22,6 +22,7 @@ interface UIState {
   duel: DuelState | null;
   grill: GrillState | null;
   grillDraft: GrillState | null;
+  noteFor: string | null;
 }
 
 const initialUI: UIState = {
@@ -37,6 +38,7 @@ const initialUI: UIState = {
   duel: null,
   grill: null,
   grillDraft: null,
+  noteFor: null,
 };
 
 export interface State {
@@ -48,6 +50,12 @@ type Action =
   | { type: "hydrate"; data: AppData }
   | { type: "hydrateGoalDraft"; grill: GrillState | null }
   | { type: "setTab"; tab: Tab }
+  | { type: "openNotes" }
+  | { type: "newNote" }
+  | { type: "openNote"; id: string }
+  | { type: "closeNote" }
+  | { type: "updateNote"; id: string; body: string }
+  | { type: "deleteNote"; id: string }
   | { type: "setDraft"; v: string }
   | { type: "submitDraft" }
   | { type: "pickGoal"; goalId: string | null }
@@ -69,6 +77,7 @@ type Action =
   | { type: "applyDuel" }
   | { type: "cancelDuel" }
   | { type: "openGrill" }
+  | { type: "resumeGrillDraft" }
   | { type: "setGrill"; key: keyof GrillState; v: string | number }
   | { type: "applyGoalAnalysis"; analysis: GoalAnalysis }
   | { type: "pickGoalMetric"; metric: GoalMetricCandidate }
@@ -160,6 +169,7 @@ function normalizeData(raw: Partial<AppData>): AppData {
     goals,
     regret: raw.regret && typeof raw.regret === "object" ? raw.regret : {},
     todos,
+    notes: Array.isArray(raw.notes) ? raw.notes : [],
     week: raw.week && typeof raw.week === "object" ? raw.week : {},
     trend: Array.isArray(raw.trend) ? raw.trend.slice(-8) : [],
   };
@@ -196,6 +206,36 @@ function reducer(state: State, action: Action): State {
       return { ...state, ui: { ...ui, grillDraft: action.grill } };
     case "setTab":
       return { ...state, ui: { ...ui, tab: action.tab } };
+    case "openNotes": {
+      const now = new Date().toISOString();
+      const id = `n-${Date.now()}`;
+      return {
+        data: { ...data, notes: [{ id, body: "", createdAt: now, updatedAt: now }, ...data.notes] },
+        ui: { ...ui, tab: "notes", noteFor: id },
+      };
+    }
+    case "newNote": {
+      const now = new Date().toISOString();
+      const id = `n-${Date.now()}`;
+      return {
+        data: { ...data, notes: [{ id, body: "", createdAt: now, updatedAt: now }, ...data.notes] },
+        ui: { ...ui, noteFor: id },
+      };
+    }
+    case "openNote":
+      return { ...state, ui: { ...ui, noteFor: action.id } };
+    case "closeNote":
+      return { ...state, ui: { ...ui, noteFor: null } };
+    case "updateNote":
+      return {
+        ...state,
+        data: { ...data, notes: data.notes.map((note) => note.id === action.id ? { ...note, body: action.body, updatedAt: new Date().toISOString() } : note) },
+      };
+    case "deleteNote":
+      return {
+        data: { ...data, notes: data.notes.filter((note) => note.id !== action.id) },
+        ui: { ...ui, noteFor: null },
+      };
     case "setDraft":
       return { ...state, ui: { ...ui, draft: action.v } };
     case "submitDraft": {
@@ -329,10 +369,13 @@ function reducer(state: State, action: Action): State {
         ...state,
         ui: {
           ...ui,
-          grill: touchGrill(ui.grillDraft || emptyGrill()),
-          grillDraft: null,
+          grill: touchGrill(emptyGrill()),
         },
       };
+    case "resumeGrillDraft":
+      return ui.grillDraft
+        ? { ...state, ui: { ...ui, grill: touchGrill(ui.grillDraft), grillDraft: null } }
+        : state;
     case "setGrill":
       return ui.grill
         ? { ...state, ui: { ...ui, grill: touchGrill({ ...ui.grill, [action.key]: action.v }) } }
@@ -403,7 +446,7 @@ function reducer(state: State, action: Action): State {
         : state;
     case "acceptGoal": {
       const g = ui.grill;
-      if (!g) return state;
+      if (!g || data.goals.length >= 5) return state;
       const id = "g" + data.nextId;
       const cur = parseFloat(g.current);
       const tgt = parseFloat(g.target);
@@ -515,7 +558,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   // A goal-in-progress is kept outside the active goal list for seven days.
   useEffect(() => {
     if (!hydrated) return;
-    const grill = state.ui.grill || state.ui.grillDraft;
+    // Starting a fresh goal must not erase an older saved draft before the new
+    // brief has any content of its own.
+    const grill = state.ui.grill?.name.trim() ? state.ui.grill : state.ui.grillDraft;
     try {
       if (grill && grill.name.trim()) {
         const savedAt = new Date().toISOString();

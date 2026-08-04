@@ -5,6 +5,7 @@ import { StoreProvider, useStore } from "@/lib/store";
 import TodayScreen from "@/components/TodayScreen";
 import GoalsScreen from "@/components/GoalsScreen";
 import InsightsScreen from "@/components/InsightsScreen";
+import NotesScreen from "@/components/NotesScreen";
 import TabBar from "@/components/TabBar";
 import MapSheet from "@/components/sheets/MapSheet";
 import CompleteSheet from "@/components/sheets/CompleteSheet";
@@ -56,6 +57,7 @@ function App() {
 
         {tab === "today" && <TodayScreen />}
         {tab === "goals" && <GoalsScreen />}
+        {tab === "notes" && <NotesScreen />}
         {tab === "insights" && <InsightsScreen />}
 
         <TabBar />
